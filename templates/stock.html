@@ -1,0 +1,101 @@
+<!doctype html>
+<!--
+  stock.html - one investing.com-style page per watchlist stock.
+  Address: /stock/<TICKER>   e.g. http://127.0.0.1:5000/stock/NVDA
+  All numbers are filled in by static/stock.js from /api/stock/<TICKER>.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ ticker }} · AI Bubble Monitor</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <script src="{{ url_for('static', filename='vendor/chart.umd.min.js') }}"></script>
+</head>
+<body data-ticker="{{ ticker }}">
+<header class="top">
+  <a class="brand" href="/" style="color:inherit;text-decoration:none">
+    <div class="logo">AI</div>
+    <div>
+      <div class="eyebrow">Digital Asset Fund · Prediction Markets</div>
+      <h1>AI Bubble Monitor</h1>
+    </div>
+  </a>
+  <div class="top-right">
+    <a class="btn ghost" href="/">← Dashboard</a>
+    <button class="btn ghost" id="prevStock" title="Previous stock">‹</button>
+    <select id="stockJump"></select>
+    <button class="btn ghost" id="nextStock" title="Next stock">›</button>
+    <span id="sourceBadge" class="badge">loading…</span>
+  </div>
+</header>
+
+<main>
+  <div class="crumbs"><a href="/">Dashboard</a> › Tech basket › <span id="crumbTicker">{{ ticker }}</span></div>
+  <div id="error"></div>
+
+  <!-- quote header -->
+  <div class="quote-head">
+    <div>
+      <h1><span id="name">–</span><span class="tk" id="tk">{{ ticker }}</span></h1>
+      <div class="price-line">
+        <span class="px" id="px">–</span>
+        <span class="chg" id="chg">–</span>
+      </div>
+      <div class="muted small" id="asOf"></div>
+    </div>
+    <div id="triggerBadge"></div>
+  </div>
+
+  <div class="card" style="padding:4px 6px"><div class="stat-grid" id="stats"></div></div>
+
+  <div class="stock-layout">
+    <div>
+      <div class="card">
+        <h3>Price chart</h3>
+        <div class="chart-box"><canvas id="priceChart" height="125"></canvas></div>
+      </div>
+      <div class="card">
+        <h3>RSI (14)</h3>
+        <p class="muted small">Above 70 = overbought (rose fast, may pull back). Below 30 = oversold (fell fast, may bounce). The time range follows the price chart.</p>
+        <div class="chart-box"><canvas id="rsiChart" height="40"></canvas></div>
+      </div>
+      <div class="card">
+        <h3>MACD (12, 26, 9)</h3>
+        <p class="muted small">MACD line above its signal line = upward momentum. Bars = the gap between them.</p>
+        <div class="chart-box"><canvas id="macdChart" height="40"></canvas></div>
+      </div>
+    </div>
+
+    <aside>
+      <div class="card">
+        <h3>Technical summary</h3>
+        <div class="gauge-word" id="overall">–</div>
+        <div class="gauge-bar"><b id="needle" style="left:50%"></b></div>
+        <div class="gauge-scale"><span>Strong sell</span><span>Neutral</span><span>Strong buy</span></div>
+        <p class="muted small" id="votes" style="text-align:center;margin-top:8px"></p>
+        <table id="techTable"></table>
+      </div>
+      <div class="card">
+        <h3>RSI today</h3>
+        <div class="rsi-big" id="rsiNow">–</div>
+        <div id="rsiWord" class="muted"></div>
+      </div>
+      <div class="card" id="triggerCard" style="display:none">
+        <h3>Polymarket trigger</h3>
+        <div id="triggerBody"></div>
+      </div>
+      <div class="card">
+        <h3>Tech basket</h3>
+        <div class="scroll" style="max-height:420px"><table id="peers"></table></div>
+      </div>
+    </aside>
+  </div>
+</main>
+<footer class="muted small">Daily closes from Alpaca (split/dividend adjusted). Indicators computed in model/indicators.py. Not financial advice.</footer>
+<script src="{{ url_for('static', filename='charts.js') }}"></script>
+<script src="{{ url_for('static', filename='stock.js') }}"></script>
+</body>
+</html>

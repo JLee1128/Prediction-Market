@@ -1,0 +1,205 @@
+<!doctype html>
+<!--
+  index.html - the ONE page of the web app.
+  It is just the layout. All the numbers are filled in by static/app.js,
+  which asks the Python server (app.py) for data.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AI Bubble Monitor · Polymarket vs Alpaca</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <!-- Chart.js draws every chart on the page (bundled locally so it works offline) -->
+  <script src="{{ url_for('static', filename='vendor/chart.umd.min.js') }}"></script>
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <div class="logo">AI</div>
+    <div>
+      <div class="eyebrow">Digital Asset Fund · Prediction Markets</div>
+      <h1>AI Bubble Monitor</h1>
+      <div class="sub">Polymarket “AI bubble burst by…?” vs 30 AI/tech stocks from Alpaca</div>
+    </div>
+  </div>
+  <div class="top-right">
+    <select id="stockJump" title="Open a stock page"><option value="">Open stock page…</option></select>
+    <span id="sourceBadge" class="badge">loading…</span>
+    <span id="asOf" class="muted small"></span>
+    <button id="refreshBtn" class="btn ghost">Refresh data</button>
+  </div>
+</header>
+
+<div id="warnings"></div>
+
+<nav class="tabs">
+  <button data-tab="overview" class="active">Overview</button>
+  <button data-tab="live"><span id="liveDot" class="dot"></span> Live</button>
+  <button data-tab="triggers">Trigger monitor</button>
+  <button data-tab="basket">Tech basket (30)</button>
+  <button data-tab="mc">Monte Carlo</button>
+  <button data-tab="accuracy">Accuracy testing</button>
+  <button data-tab="paper">Paper trades</button>
+</nav>
+
+<main>
+  <!-- ================= OVERVIEW ================= -->
+  <section id="tab-overview" class="tab active">
+    <div class="kpis" id="kpis"></div>
+    <div class="grid2">
+      <div class="card">
+        <h3>Polymarket YES price vs AI basket</h3>
+        <p class="muted small">Left axis: crowd probability. Right axis: equal-weight index of the 30 watchlist stocks (start = 100).</p>
+        <canvas id="ovChart" height="230"></canvas>
+      </div>
+      <div class="card">
+        <h3>The 6 events (need 3 inside one 90-day window)</h3>
+        <div id="eventList"></div>
+        <p class="muted small">Stock events are checked against Alpaca prices. The 3 non-stock events can’t come from Alpaca or Polymarket, so the model uses your probability inputs (Monte Carlo tab).</p>
+      </div>
+    </div>
+    <div class="card">
+      <h3>All sub-markets</h3>
+      <table id="marketTable"></table>
+    </div>
+  </section>
+
+  <!-- ================= LIVE (real-time Polymarket) ================= -->
+  <section id="tab-live" class="tab">
+    <div class="card row">
+      <span id="liveStatus" class="pill off">connecting…</span>
+      <span id="liveUpdated" class="muted small"></span>
+      <label class="inline">Poll every (s) <input id="livePoll" type="number" value="5" min="2" max="60"></label>
+      <label class="inline">Alert if price moves ≥ (pts in 5 min) <input id="liveAlertPts" type="number" value="5" min="1" max="50"></label>
+      <button class="btn small" id="livePause">Pause</button>
+      <button class="btn small" id="liveNotify">Enable desktop alerts</button>
+    </div>
+    <p class="muted small">Prices stream straight from Polymarket’s public WebSocket (instant) and the order book is re-checked by polling. <b>Mid</b> = halfway between the best bid and best ask. <b>Live edge</b> uses the prices you could actually trade at right now and the last Monte Carlo result (run it on the Monte Carlo tab). Every poll is saved to <code>cache/live_ticks.csv</code>.</p>
+    <div id="liveCards"></div>
+    <div class="card">
+      <h3>Live YES price (last 24h + this session)</h3>
+      <p class="muted small">Solid = Polymarket mid price. Dashed = your model’s probability.</p>
+      <canvas id="liveChart" height="110"></canvas>
+    </div>
+    <div class="grid2">
+      <div class="card"><h3>Alerts</h3><div id="liveAlerts" class="scroll feed"><p class="muted small">No alerts yet.</p></div></div>
+      <div class="card"><h3>Trade feed (WebSocket)</h3><div id="liveTrades" class="scroll feed"><p class="muted small">Waiting for trades…</p></div></div>
+    </div>
+  </section>
+
+  <!-- ================= TRIGGERS ================= -->
+  <section id="tab-triggers" class="tab">
+    <div class="card">
+      <h3>How far is each trigger stock from its threshold?</h3>
+      <p class="muted small">Bar = current drawdown from all-time high (since 2016). Dashed marker = the Polymarket threshold.</p>
+      <canvas id="trigChart" height="120"></canvas>
+    </div>
+    <div class="card"><table id="trigTable"></table></div>
+  </section>
+
+  <!-- ================= BASKET ================= -->
+  <section id="tab-basket" class="tab">
+    <div class="card">
+      <h3>AI / tech watchlist</h3>
+      <p class="muted small">Click a ticker to open its stock page (chart, RSI, MACD, technical summary). Click a column to sort. “Corr. w/ Polymarket” = correlation of the stock’s daily return with the daily change in the main market’s YES price (negative = stock falls when burst odds rise).</p>
+      <table id="basketTable" class="sortable"></table>
+    </div>
+  </section>
+
+  <!-- ================= MONTE CARLO ================= -->
+  <section id="tab-mc" class="tab">
+    <div class="grid-form">
+      <form id="mcForm" class="card">
+        <h3>Simulation settings</h3>
+        <label>Paths (futures simulated)<input name="n_paths" type="number" value="5000" min="200" max="50000"></label>
+        <label>History used (years)<input name="lookback_years" type="number" value="5" min="1" max="10" step="1"></label>
+        <label>Avg. chunk length (days)<input name="block_size" type="number" value="10" min="1" max="60"></label>
+        <label>Volatility regime
+          <select name="vol_regime"><option value="blend">blend (default)</option><option value="recent">recent 3 months</option><option value="historical">historical</option></select></label>
+        <label class="check"><input name="remove_drift" type="checkbox" checked> Remove historical up-trend</label>
+        <label>Random seed<input name="seed" type="number" value="42"></label>
+        <h4>Non-stock events (annual probability)</h4>
+        <label>OpenAI/Anthropic bankruptcy<input name="E3_BANKRUPTCY" type="number" step="0.005" value="0.01"></label>
+        <label>OpenAI acquired<input name="E4_OPENAI_ACQUIRED" type="number" step="0.005" value="0.01"></label>
+        <label>H100 rental ≤ $1.00<input name="E5_H100_1USD" type="number" step="0.005" value="0.03"></label>
+        <h4>Trading rules</h4>
+        <label>Min. edge to trade<input name="min_edge" type="number" step="0.01" value="0.05"></label>
+        <label>Kelly fraction<input name="kelly_fraction" type="number" step="0.05" value="0.25"></label>
+        <label>Max position (share of bankroll)<input name="max_position" type="number" step="0.01" value="0.10"></label>
+        <label>Slippage ($/share)<input name="slippage" type="number" step="0.005" value="0.01"></label>
+        <label>Fee rate<input name="fee_rate" type="number" step="0.005" value="0"></label>
+        <label>Bankroll ($)<input name="bankroll" type="number" step="100" value="10000"></label>
+        <button class="btn" type="submit">Run Monte Carlo</button>
+        <div id="mcStatus" class="muted small"></div>
+      </form>
+      <div>
+        <div id="signals"></div>
+        <div class="grid2">
+          <div class="card"><h3>Chance each event happens before the deadline</h3><canvas id="evChart" height="200"></canvas></div>
+          <div class="card"><h3>Most events seen in any 90-day window</h3><canvas id="cntChart" height="200"></canvas></div>
+        </div>
+        <div class="grid2">
+          <div class="card"><h3>SOXX simulated price range</h3><canvas id="fanSoxx" height="200"></canvas></div>
+          <div class="card"><h3>NVDA simulated price range</h3><canvas id="fanNvda" height="200"></canvas></div>
+        </div>
+        <div class="card">
+          <h3>Convergence: does the estimate settle as we add paths?</h3>
+          <p class="muted small">Shaded band = 95% confidence interval. It narrows like 1/√N. If the band is still wide, add more paths.</p>
+          <canvas id="convChart" height="110"></canvas>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= ACCURACY ================= -->
+  <section id="tab-accuracy" class="tab">
+    <div class="card row">
+      <div>
+        <h3>Accuracy testing (walk-forward, no look-ahead)</h3>
+        <p class="muted small">Uses the settings from the Monte Carlo tab. Each test date only sees data available on that date.</p>
+      </div>
+      <label class="inline">Paths per test date <input id="btPaths" type="number" value="1000" min="200" max="5000"></label>
+      <button class="btn" id="runCalib">1 · Calibration test (10y stocks)</button>
+      <button class="btn" id="runStrat">2 · Strategy vs Polymarket</button>
+      <span id="btStatus" class="muted small"></span>
+    </div>
+
+    <div id="calibOut" class="hidden">
+      <div class="card"><h3>Brier scores (lower is better)</h3><table id="calibTable"></table>
+        <p class="muted small">Skill score = 1 − Brier(model) / Brier(always guess the base rate). Above 0 means the model adds information. Test dates overlap, so treat these as indicative.</p></div>
+      <div class="grid2">
+        <div class="card"><h3>Calibration chart</h3><p class="muted small">Dots on the diagonal = forecasts of X% came true X% of the time.</p><canvas id="relChart" height="220"></canvas></div>
+        <div class="card"><h3>Forecast vs what happened: all 3 stock events</h3><canvas id="calSeries" height="220"></canvas></div>
+      </div>
+    </div>
+
+    <div id="stratOut" class="hidden">
+      <div class="kpis" id="stratKpis"></div>
+      <div class="grid2">
+        <div class="card"><h3>Paper equity curve</h3><canvas id="eqChart" height="220"></canvas></div>
+        <div class="card"><h3>Model vs market over time</h3><canvas id="mvmChart" height="220"></canvas></div>
+      </div>
+      <div class="card"><h3>Resolved markets: model vs market Brier</h3><table id="brierTable"></table></div>
+      <div class="card"><h3>Backtest trades (latest 200)</h3><div class="scroll"><table id="tradeTable"></table></div></div>
+    </div>
+  </section>
+
+  <!-- ================= PAPER ================= -->
+  <section id="tab-paper" class="tab">
+    <div class="card">
+      <h3>Paper-trade log</h3>
+      <p class="muted small">Saved to <code>cache/paper_trades.csv</code>. Nothing here is sent to Polymarket - it is a record so you can compare live calls with the backtest.</p>
+      <table id="paperTable"></table>
+    </div>
+  </section>
+</main>
+
+<footer class="muted small">Sources: Alpaca Market Data API (daily bars, split/dividend adjusted) · Polymarket Gamma + CLOB APIs. Not financial advice.</footer>
+<script src="{{ url_for('static', filename='charts.js') }}"></script>
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+<script src="{{ url_for('static', filename='live.js') }}"></script>
+</body>
+</html>
